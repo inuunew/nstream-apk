@@ -1,0 +1,46 @@
+# Membuat NSTREAM.apk otomatis di GitHub (gratis). Cara pakai: lihat android-app/README.md
+name: Build NSTREAM APK
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main, master]
+    paths: ['android-app/**', '.github/workflows/build-apk.yml']
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Siapkan proyek Android
+        working-directory: android-app
+        env:
+          NSTREAM_URL: ${{ vars.NSTREAM_URL }}
+        run: |
+          if [ -z "$NSTREAM_URL" ]; then echo "::error::Isi dulu variabel NSTREAM_URL (Settings > Secrets and variables > Actions > Variables)"; exit 1; fi
+          npm install --no-audit --no-fund
+          node make-config.js
+          npx cap add android
+          cp -r resources/res/. android/app/src/main/res/
+          npx cap sync android
+      - name: Build APK
+        run: |
+          mkdir -p ~/.android
+          cp android-app/debug.keystore ~/.android/debug.keystore
+          cd android-app/android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/NSTREAM.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: NSTREAM-apk, path: NSTREAM.apk }
+      - name: Terbitkan ke Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: NSTREAM APK ${{ github.run_number }}
+          files: NSTREAM.apk
+          make_latest: true
