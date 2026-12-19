@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NSTREAM · Offline</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:#080712;color:#fff;font-family:system-ui,-apple-system,Roboto,sans-serif}
+body{padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+.wrap{max-width:440px;margin:0 auto}
+h1{margin:.2rem 0 0;font-size:1.5rem;font-weight:900;font-style:italic}
+.sub{margin:.35rem 0 1rem;font-size:.85rem;line-height:1.5;color:#a8a3c7}
+.card{display:flex;align-items:center;gap:.75rem;width:100%;margin-bottom:.6rem;padding:.8rem;border:0;border-radius:1rem;background:#15122a;color:#fff;text-align:left;box-shadow:0 0 0 1px #2c2750;font:inherit}
+.card .pl{flex:none;display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:9999px;background:linear-gradient(135deg,#8b5cf6,#6d28d9);font-size:1.1rem}
+.card b{display:block;font-size:.92rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card small{display:block;margin-top:.15rem;color:#a8a3c7;font-size:.74rem}
+.card>div{min-width:0}
+.btn{display:block;width:100%;margin-top:.8rem;padding:.8rem;border:0;border-radius:1rem;background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;font:800 .95rem system-ui,sans-serif}
+.empty{padding:1.2rem;border-radius:1rem;background:#15122a;box-shadow:0 0 0 1px #2c2750;font-size:.85rem;line-height:1.55;color:#a8a3c7}
+#player{display:none;margin-bottom:1rem}
+#player video{width:100%;max-height:60vh;border-radius:1rem;background:#000}
+#player .t{margin:.5rem 0 0;font-size:.9rem;font-weight:800}
+#player button{margin-top:.5rem;padding:.5rem .9rem;border:0;border-radius:9999px;background:#2c2750;color:#fff;font:700 .8rem system-ui,sans-serif}
+.dot{display:inline-block;width:.55rem;height:.55rem;margin-right:.4rem;border-radius:9999px;background:#f59e0b}
+.dot.on{background:#34d399}
+</style>
+<script src="nstream-url.js"></script>
+</head><body><div class="wrap">
+<h1>NSTREAM</h1>
+<p class="sub"><span class="dot" id="dot"></span><span id="state">Tidak ada koneksi internet.</span> Video yang kamu simpan tetap bisa ditonton di sini.</p>
+<div id="player"><video id="vid" controls playsinline></video><p class="t" id="vt"></p><button type="button" id="closep">Tutup pemutar</button></div>
+<div id="list"><div class="empty">Memeriksa video offline…</div></div>
+<button type="button" class="btn" id="retry">Sambungkan lagi</button>
+</div>
+<script>
+(function () {
+    var cap = window.Capacitor;
+    function plug(n) { if (!cap) return null; if (cap.Plugins && cap.Plugins[n]) return cap.Plugins[n]; try { if (cap.registerPlugin && (!cap.isPluginAvailable || cap.isPluginAvailable(n))) return cap.registerPlugin(n); } catch (e) {} return null; }
+    var FS = plug('Filesystem'), AppP = plug('App');
+    var $ = function (i) { return document.getElementById(i); };
+    var mb = function (n) { return n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB'; };
+    var site = window.NSTREAM_URL || '';
+    function go() { if (site) location.href = site; else location.reload(); }
+    function net() {
+        var on = navigator.onLine;
+        $('dot').className = 'dot' + (on ? ' on' : '');
+        $('state').textContent = on ? 'Internet tersedia.' : 'Tidak ada koneksi internet.';
+        $('retry').textContent = on ? 'Kembali ke NSTREAM' : 'Sambungkan lagi';
+    }
+    window.addEventListener('online', function () { net(); go(); });
+    window.addEventListener('offline', net);
+    $('retry').onclick = function () { if (navigator.onLine || !site) go(); else { $('state').textContent = 'Masih belum ada koneksi.'; } };
+    net();
+
+    function play(it) {
+        FS.getUri({ path: it.file, directory: 'DATA' }).then(function (r) {
+            var v = $('vid'); v.src = cap.convertFileSrc(r.uri);
+            $('vt').textContent = (it.seriesTitle ? it.seriesTitle + ' · ' : '') + it.title;
+            $('player').style.display = 'block'; window.scrollTo(0, 0);
+            var pr = v.play(); if (pr && pr.catch) pr.catch(function () {});
+        }).catch(function () { alert('File video tidak ditemukan. Hapus lalu unduh ulang dari halaman Downloads.'); });
+    }
+    function stop() { var v = $('vid'); try { v.pause(); } catch (e) {} v.removeAttribute('src'); v.load(); $('player').style.display = 'none'; }
+    $('closep').onclick = stop;
+
+    function render(items) {
+        var box = $('list'); box.textContent = '';
+        if (!items.length) { var e = document.createElement('div'); e.className = 'empty'; e.textContent = 'Belum ada video offline. Saat online, buka halaman episode lalu ketuk ikon unduh dan pilih Simpan (maksimal 2 video per akun).'; box.appendChild(e); return; }
+        items.forEach(function (it) {
+            var b = document.createElement('button'); b.type = 'button'; b.className = 'card';
+            var pl = document.createElement('span'); pl.className = 'pl'; pl.textContent = '▶'; b.appendChild(pl);
+            var d = document.createElement('div'), t = document.createElement('b'), s = document.createElement('small');
+            t.textContent = it.seriesTitle || it.title; s.textContent = (it.seriesTitle ? it.title + ' · ' : '') + (it.quality ? it.quality + ' · ' : '') + mb(it.size || 0);
+            d.appendChild(t); d.appendChild(s); b.appendChild(d); b.onclick = function () { play(it); }; box.appendChild(b);
+        });
+        var want = new URLSearchParams(location.search).get('play');
+        if (want) { var hit = items.filter(function (x) { return x.vid === want; })[0]; if (hit) play(hit); }
+    }
+    if (!FS) { $('list').innerHTML = '<div class="empty">Pemutar offline hanya tersedia di aplikasi NSTREAM.</div>'; return; }
+    FS.readFile({ path: 'offline/manifest.json', directory: 'DATA', encoding: 'utf8' }).then(function (r) {
+        try { var j = JSON.parse(r.data); render(Array.isArray(j) ? j : []); } catch (e) { render([]); }
+    }, function () { render([]); });
+
+    // Tombol Back HP: tutup pemutar → (bila online) kembali ke situs → keluar
+    if (AppP && AppP.addListener) AppP.addListener('backButton', function () {
+        if ($('player').style.display === 'block') return stop();
+        if (navigator.onLine && site) return go();
+        try { AppP.exitApp(); } catch (e) {}
+    });
+})();
+</script></body></html>
