@@ -38,18 +38,31 @@ h1{margin:.2rem 0 0;font-size:1.5rem;font-weight:900;font-style:italic}
     function plug(n) { if (!cap) return null; if (cap.Plugins && cap.Plugins[n]) return cap.Plugins[n]; try { if (cap.registerPlugin && (!cap.isPluginAvailable || cap.isPluginAvailable(n))) return cap.registerPlugin(n); } catch (e) {} return null; }
     var FS = plug('Filesystem'), AppP = plug('App');
     var $ = function (i) { return document.getElementById(i); };
-    var mb = function (n) { return n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB'; };
+    var mb = function (n) { return n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : Math.round(n / 1e6) + ' MB'; };
     var site = window.NSTREAM_URL || '';
-    function go() { if (site) location.href = site; else location.reload(); }
-    function net() {
-        var on = navigator.onLine;
-        $('dot').className = 'dot' + (on ? ' on' : '');
-        $('state').textContent = on ? 'Internet tersedia.' : 'Tidak ada koneksi internet.';
-        $('retry').textContent = on ? 'Kembali ke NSTREAM' : 'Sambungkan lagi';
+    var host = ''; try { host = new URL(site).host; } catch (e) {}
+    // navigator.onLine hanya tahu ada jaringan (Wi-Fi/data), bukan apakah server benar-benar bisa dijangkau: cek langsung.
+    function reach() {
+        if (!site || !navigator.onLine) return Promise.resolve(false);
+        var ctl = window.AbortController ? new AbortController() : null, t = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) {} }, 5000);
+        return fetch(site + '/manifest.webmanifest', { mode: 'no-cors', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+            .then(function () { clearTimeout(t); return true; }, function () { clearTimeout(t); return false; });
     }
-    window.addEventListener('online', function () { net(); go(); });
+    function go() { if (!site) { $('state').textContent = 'Alamat server belum diatur di aplikasi ini. Pasang APK terbaru.'; return; } location.href = site; }
+    function net() {
+        if (!navigator.onLine) { $('dot').className = 'dot'; $('state').textContent = 'Tidak ada koneksi internet.'; $('retry').textContent = 'Sambungkan lagi'; return Promise.resolve(false); }
+        $('state').textContent = 'Memeriksa server…';
+        return reach().then(function (ok) {
+            $('dot').className = 'dot' + (ok ? ' on' : '');
+            $('state').textContent = ok ? 'Server NSTREAM terjangkau.' : 'Ada jaringan, tetapi server' + (host ? ' ' + host : '') + ' belum bisa dijangkau.';
+            $('retry').textContent = ok ? 'Kembali ke NSTREAM' : 'Coba lagi';
+            return ok;
+        });
+    }
+    function tryGo() { return net().then(function (ok) { if (ok) go(); return ok; }); }
+    window.addEventListener('online', tryGo);
     window.addEventListener('offline', net);
-    $('retry').onclick = function () { if (navigator.onLine || !site) go(); else { $('state').textContent = 'Masih belum ada koneksi.'; } };
+    $('retry').onclick = tryGo;
     net();
 
     function play(it) {
@@ -76,7 +89,7 @@ h1{margin:.2rem 0 0;font-size:1.5rem;font-weight:900;font-style:italic}
         var want = new URLSearchParams(location.search).get('play');
         if (want) { var hit = items.filter(function (x) { return x.vid === want; })[0]; if (hit) play(hit); }
     }
-    if (!FS) { $('list').innerHTML = '<div class="empty">Pemutar offline hanya tersedia di aplikasi NSTREAM.</div>'; return; }
+    if (!FS) { $('list').innerHTML = '<div class="empty">Pemutar offline belum aktif di aplikasi ini (jembatan plugin tidak termuat). Pasang APK terbaru lalu coba lagi.</div>'; return; }
     FS.readFile({ path: 'offline/manifest.json', directory: 'DATA', encoding: 'utf8' }).then(function (r) {
         try { var j = JSON.parse(r.data); render(Array.isArray(j) ? j : []); } catch (e) { render([]); }
     }, function () { render([]); });
@@ -84,8 +97,7 @@ h1{margin:.2rem 0 0;font-size:1.5rem;font-weight:900;font-style:italic}
     // Tombol Back HP: tutup pemutar → (bila online) kembali ke situs → keluar
     if (AppP && AppP.addListener) AppP.addListener('backButton', function () {
         if ($('player').style.display === 'block') return stop();
-        if (navigator.onLine && site) return go();
-        try { AppP.exitApp(); } catch (e) {}
+        net().then(function (ok) { if (ok) go(); else { try { AppP.exitApp(); } catch (e) {} } });
     });
 })();
 </script></body></html>
